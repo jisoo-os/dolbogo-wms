@@ -212,10 +212,10 @@
     var footer;
     if (isPendingDelete) {
       footer = reporterEl + '<div class="confirm-row"><span class="card-reporter">정말 삭제할까요?</span><button type="button" class="btn-delete" data-cancel-delete="' + r.id + '">취소</button><button type="button" class="btn-delete confirm" data-confirm-delete="' + r.id + '">삭제</button></div>';
-    } else if (isAdmin() && status === 'pending') {
+    } else if (isAdmin()) {
       var adminActions = '<div class="admin-actions">'
-        + '<button type="button" class="btn-mini btn-approve" data-approve="' + r.id + '">승인</button>'
-        + '<button type="button" class="btn-mini btn-reject" data-reject="' + r.id + '">반려</button>'
+        + (status === 'pending' ? '<button type="button" class="btn-mini btn-approve" data-approve="' + r.id + '">승인</button>' : '')
+        + (status === 'pending' ? '<button type="button" class="btn-mini btn-reject" data-reject="' + r.id + '">반려</button>' : '')
         + '<button type="button" class="btn-delete" data-delete="' + r.id + '">삭제</button>'
         + '</div>';
       footer = reporterEl + adminActions;
