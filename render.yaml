@@ -1,0 +1,14 @@
+services:
+  - type: web
+    name: dolbogo-wms
+    env: node
+    plan: free
+    buildCommand: npm install
+    startCommand: npm start
+    disk:
+      name: dolbogo-data
+      mountPath: /data
+      sizeGB: 1
+    envVars:
+      - key: DB_PATH
+        value: /data/data.db

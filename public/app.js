@@ -1,0 +1,349 @@
+(function () {
+  'use strict';
+
+  var PAGE_TITLE = '돌보고';
+  var SEVERITY_LABEL = { minor: '경미', moderate: '보통', severe: '심각' };
+
+  var state = [];
+  var filter = 'all';
+  var pendingDeleteId = null;
+  var pendingPhoto = null;
+  var loading = true;
+  var loadError = false;
+  var saving = false;
+
+  function escapeHtml(s) {
+    return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+    });
+  }
+
+  function fmtDate(iso) {
+    var d = new Date(iso);
+    if (isNaN(d.getTime())) return iso;
+    var pad = function (n) { return String(n).length < 2 ? '0' + n : '' + n; };
+    return (d.getMonth() + 1) + '/' + d.getDate() + ' ' + pad(d.getHours()) + ':' + pad(d.getMinutes());
+  }
+
+  function counts() {
+    var c = { all: state.length, minor: 0, moderate: 0, severe: 0 };
+    state.forEach(function (r) { if (c[r.severity] !== undefined) c[r.severity]++; });
+    return c;
+  }
+
+  function visibleRecords() {
+    var list = state.slice().sort(function (a, b) { return (b.ts || '').localeCompare(a.ts || ''); });
+    if (filter !== 'all') list = list.filter(function (r) { return r.severity === filter; });
+    return list;
+  }
+
+  function renderApp() {
+    var c = counts();
+    var banner = '';
+    if (loadError) {
+      banner = '<div class="banner banner-danger">서버에 연결할 수 없습니다. 새로고침해 주세요.</div>';
+    }
+
+    var header = ''
+      + '<header class="hdr">'
+      + '<div class="hdr-top"><h1 class="title">' + PAGE_TITLE + '</h1><span class="subtitle">현장 파손&middot;불량 기록</span></div>'
+      + '<div class="summary">'
+      + '<div class="stat"><span class="stat-num">' + c.all + '</span><span class="stat-label">전체</span></div>'
+      + '<div class="stat stat-severe"><span class="stat-num">' + c.severe + '</span><span class="stat-label">심각</span></div>'
+      + '</div>'
+      + '</header>';
+
+    var filters = '<div class="filters" role="tablist" aria-label="심각도 필터">'
+      + filterChip('all', '전체', c.all)
+      + filterChip('minor', '경미', c.minor)
+      + filterChip('moderate', '보통', c.moderate)
+      + filterChip('severe', '심각', c.severe)
+      + '</div>';
+
+    var addBtn = '<button type="button" class="btn-add" id="btn-open-form">+ 새 기록 추가</button>';
+    var form = renderForm();
+    var list = '<div class="list" id="records-list">' + (loading ? '<div class="empty">불러오는 중…</div>' : renderListInner()) + '</div>';
+    var toast = '<div class="toast" id="toast" hidden></div>';
+
+    return banner + header + filters + addBtn + form + list + toast;
+  }
+
+  function filterChip(key, label, count) {
+    return '<button type="button" class="chip' + (filter === key ? ' active' : '') + '" data-filter="' + key + '">' + label + ' <span class="chip-count">' + count + '</span></button>';
+  }
+
+  function renderForm() {
+    return ''
+      + '<div class="panel" id="add-panel" hidden>'
+      + '<form id="add-form">'
+      + '<div class="field"><label for="f-item">품목 / 파레트</label>'
+      + '<input type="text" id="f-item" placeholder="예: 600x300 화강암 판재" autocomplete="off"></div>'
+      + '<div class="field"><label for="f-location">위치</label>'
+      + '<input type="text" id="f-location" placeholder="예: 3번 랙, 하차장" autocomplete="off"></div>'
+      + '<div class="field"><span class="field-label">심각도</span><div class="seg" id="f-severity">'
+      + segBtn('minor', true) + segBtn('moderate', false) + segBtn('severe', false)
+      + '</div></div>'
+      + '<div class="field"><label for="f-note">메모</label>'
+      + '<textarea id="f-note" rows="3" placeholder="어떤 파손인지, 원인 등" required></textarea></div>'
+      + '<div class="field"><label for="f-reporter">작성자</label>'
+      + '<input type="text" id="f-reporter" placeholder="이름" autocomplete="off"></div>'
+      + '<div class="field"><label for="f-photo">사진</label>'
+      + '<input type="file" id="f-photo" accept="image/*" capture="environment">'
+      + '<div class="photo-preview" id="photo-preview" hidden><img alt="첨부 사진 미리보기"><button type="button" id="photo-remove" aria-label="사진 제거">&times;</button></div>'
+      + '</div>'
+      + '<div class="form-actions">'
+      + '<button type="button" class="btn-secondary" id="btn-cancel-form">취소</button>'
+      + '<button type="submit" class="btn-primary"' + (saving ? ' disabled' : '') + '>' + (saving ? '저장 중…' : '기록 추가') + '</button>'
+      + '</div>'
+      + '</form>'
+      + '</div>';
+  }
+
+  function segBtn(val, active) {
+    return '<button type="button" class="seg-btn' + (active ? ' active' : '') + '" data-value="' + val + '">' + SEVERITY_LABEL[val] + '</button>';
+  }
+
+  function renderRecordCard(r) {
+    var photo = r.photo ? '<div class="card-photo"><img src="' + r.photo + '" alt="파손 사진"></div>' : '';
+    var isPending = pendingDeleteId === r.id;
+    var footer = isPending
+      ? '<div class="confirm-row"><span class="card-reporter">정말 삭제할까요?</span><button type="button" class="btn-delete" data-cancel-delete="' + r.id + '">취소</button><button type="button" class="btn-delete confirm" data-confirm-delete="' + r.id + '">삭제</button></div>'
+      : '<span class="card-reporter">' + (r.reporter ? escapeHtml(r.reporter) : '작성자 미기재') + '</span><button type="button" class="btn-delete" data-delete="' + r.id + '">삭제</button>';
+    return ''
+      + '<article class="card sev-' + r.severity + '" data-id="' + r.id + '">'
+      + photo
+      + '<div class="card-body">'
+      + '<div class="card-top"><span class="sev-chip sev-' + r.severity + '">' + SEVERITY_LABEL[r.severity] + '</span><time class="card-time">' + fmtDate(r.ts) + '</time></div>'
+      + '<h3 class="card-item">' + (r.item ? escapeHtml(r.item) : '품목 미기재') + '</h3>'
+      + (r.location ? '<div class="card-location">' + escapeHtml(r.location) + '</div>' : '')
+      + (r.note ? '<p class="card-note">' + escapeHtml(r.note) + '</p>' : '')
+      + '<div class="card-footer">' + footer + '</div>'
+      + '</div>'
+      + '</article>';
+  }
+
+  function renderListInner() {
+    var list = visibleRecords();
+    if (!list.length) {
+      return '<div class="empty">' + (filter === 'all' ? '아직 기록된 파손 건이 없습니다.' : '해당 조건의 기록이 없습니다.') + '</div>';
+    }
+    return list.map(renderRecordCard).join('');
+  }
+
+  function render() {
+    var root = document.getElementById('root');
+    root.innerHTML = renderApp();
+  }
+
+  function renderListOnly() {
+    var el = document.getElementById('records-list');
+    if (el) el.innerHTML = loading ? '<div class="empty">불러오는 중…</div>' : renderListInner();
+    var filterWrap = document.querySelector('.filters');
+    if (filterWrap) {
+      var c = counts();
+      filterWrap.outerHTML = '<div class="filters" role="tablist" aria-label="심각도 필터">'
+        + filterChip('all', '전체', c.all) + filterChip('minor', '경미', c.minor)
+        + filterChip('moderate', '보통', c.moderate) + filterChip('severe', '심각', c.severe) + '</div>';
+    }
+  }
+
+  var toastTimer = null;
+  function showToast(msg, isDanger) {
+    var el = document.getElementById('toast');
+    if (!el) return;
+    el.textContent = msg;
+    el.hidden = false;
+    el.className = 'toast' + (isDanger ? ' toast-danger' : '');
+    if (toastTimer) clearTimeout(toastTimer);
+    toastTimer = setTimeout(function () { el.hidden = true; }, 2400);
+  }
+
+  function compressImage(file) {
+    return new Promise(function (resolve, reject) {
+      var reader = new FileReader();
+      reader.onload = function (e) {
+        var img = new Image();
+        img.onload = function () {
+          var maxW = 640;
+          var scale = Math.min(1, maxW / img.width);
+          var w = Math.round(img.width * scale) || 1;
+          var h = Math.round(img.height * scale) || 1;
+          var canvas = document.createElement('canvas');
+          canvas.width = w; canvas.height = h;
+          var ctx = canvas.getContext('2d');
+          ctx.drawImage(img, 0, 0, w, h);
+          resolve(canvas.toDataURL('image/jpeg', 0.55));
+        };
+        img.onerror = function () { reject(new Error('image load failed')); };
+        img.src = e.target.result;
+      };
+      reader.onerror = function () { reject(new Error('file read failed')); };
+      reader.readAsDataURL(file);
+    });
+  }
+
+  function loadRecords() {
+    loading = true;
+    render();
+    fetch('/api/records')
+      .then(function (r) { if (!r.ok) throw new Error('bad status'); return r.json(); })
+      .then(function (data) {
+        state = Array.isArray(data) ? data : [];
+        loading = false;
+        loadError = false;
+        render();
+      })
+      .catch(function () {
+        loading = false;
+        loadError = true;
+        render();
+      });
+  }
+
+  function gatherFormRecord() {
+    var item = document.getElementById('f-item').value.trim();
+    var itemLocation = document.getElementById('f-location').value.trim();
+    var note = document.getElementById('f-note').value.trim();
+    var reporter = document.getElementById('f-reporter').value.trim();
+    var activeSeg = document.querySelector('#f-severity .seg-btn.active');
+    var severity = activeSeg ? activeSeg.getAttribute('data-value') : 'minor';
+    return { item: item, location: itemLocation, note: note, reporter: reporter, severity: severity, photo: pendingPhoto || null };
+  }
+
+  function wireEvents() {
+    var root = document.getElementById('root');
+
+    root.addEventListener('click', function (e) {
+      var t = e.target;
+
+      var openBtn = t.closest('#btn-open-form');
+      if (openBtn) {
+        var panel = document.getElementById('add-panel');
+        panel.hidden = false;
+        var first = document.getElementById('f-item');
+        if (first) first.focus();
+        return;
+      }
+
+      var cancelBtn = t.closest('#btn-cancel-form');
+      if (cancelBtn) {
+        var form = document.getElementById('add-form');
+        form.reset();
+        pendingPhoto = null;
+        document.getElementById('photo-preview').hidden = true;
+        resetSeg();
+        document.getElementById('add-panel').hidden = true;
+        return;
+      }
+
+      var chip = t.closest('.chip');
+      if (chip) {
+        filter = chip.getAttribute('data-filter');
+        renderListOnly();
+        return;
+      }
+
+      var seg = t.closest('.seg-btn');
+      if (seg) {
+        var siblings = seg.parentElement.querySelectorAll('.seg-btn');
+        siblings.forEach(function (b) { b.classList.remove('active'); });
+        seg.classList.add('active');
+        return;
+      }
+
+      var photoRemove = t.closest('#photo-remove');
+      if (photoRemove) {
+        pendingPhoto = null;
+        var f = document.getElementById('f-photo');
+        if (f) f.value = '';
+        document.getElementById('photo-preview').hidden = true;
+        return;
+      }
+
+      var delBtn = t.closest('[data-delete]');
+      if (delBtn) {
+        pendingDeleteId = delBtn.getAttribute('data-delete');
+        renderListOnly();
+        return;
+      }
+      var cancelDel = t.closest('[data-cancel-delete]');
+      if (cancelDel) {
+        pendingDeleteId = null;
+        renderListOnly();
+        return;
+      }
+      var confirmDel = t.closest('[data-confirm-delete]');
+      if (confirmDel) {
+        var id = confirmDel.getAttribute('data-confirm-delete');
+        pendingDeleteId = null;
+        fetch('/api/records/' + encodeURIComponent(id), { method: 'DELETE' })
+          .then(function (r) { if (!r.ok) throw new Error('delete failed'); })
+          .then(function () {
+            state = state.filter(function (r) { return r.id !== id; });
+            render();
+            showToast('삭제됨', false);
+          })
+          .catch(function () { showToast('삭제 실패 — 다시 시도해주세요', true); });
+        return;
+      }
+    });
+
+    root.addEventListener('change', function (e) {
+      if (e.target && e.target.id === 'f-photo') {
+        var file = e.target.files && e.target.files[0];
+        if (!file) return;
+        compressImage(file).then(function (dataUrl) {
+          pendingPhoto = dataUrl;
+          var prev = document.getElementById('photo-preview');
+          prev.hidden = false;
+          prev.querySelector('img').src = dataUrl;
+        }).catch(function () {
+          showToast('사진을 불러오지 못했어요', true);
+        });
+      }
+    });
+
+    root.addEventListener('submit', function (e) {
+      if (e.target && e.target.id === 'add-form') {
+        e.preventDefault();
+        var note = document.getElementById('f-note').value.trim();
+        if (!note) {
+          showToast('메모를 입력해주세요', true);
+          return;
+        }
+        var record = gatherFormRecord();
+        pendingPhoto = null;
+        saving = true;
+        render();
+        fetch('/api/records', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(record)
+        })
+          .then(function (r) { if (!r.ok) throw new Error('save failed'); return r.json(); })
+          .then(function (saved) {
+            state = state.concat([saved]);
+            saving = false;
+            render();
+            showToast('저장됨', false);
+          })
+          .catch(function () {
+            saving = false;
+            render();
+            showToast('저장 실패 — 다시 시도해주세요', true);
+          });
+      }
+    });
+  }
+
+  function resetSeg() {
+    var seg = document.getElementById('f-severity');
+    if (!seg) return;
+    var buttons = seg.querySelectorAll('.seg-btn');
+    buttons.forEach(function (b) { b.classList.toggle('active', b.getAttribute('data-value') === 'minor'); });
+  }
+
+  render();
+  wireEvents();
+  loadRecords();
+})();

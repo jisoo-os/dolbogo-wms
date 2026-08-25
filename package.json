@@ -1,0 +1,16 @@
+{
+  "name": "dolbogo-wms",
+  "version": "1.0.0",
+  "description": "돌보고 - 현장 파손/불량 기록 앱",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "dependencies": {
+    "better-sqlite3": "^11.3.0",
+    "express": "^4.19.2"
+  }
+}
