@@ -7,6 +7,7 @@
 
   var state = [];
   var filter = 'all';
+  var statusFilter = 'all';
   var pendingDeleteId = null;
   var pendingPhoto = null;
   var loading = true;
@@ -36,6 +37,12 @@
     return c;
   }
 
+  function statusCounts() {
+    var c = { all: state.length, pending: 0, approved: 0, rejected: 0, deleted: 0 };
+    state.forEach(function (r) { var s = r.status || 'pending'; if (c[s] !== undefined) c[s]++; });
+    return c;
+  }
+
   function itemSummary() {
     var map = {};
     var order = [];
@@ -52,6 +59,7 @@
   function visibleRecords() {
     var list = state.slice().sort(function (a, b) { return (b.ts || '').localeCompare(a.ts || ''); });
     if (filter !== 'all') list = list.filter(function (r) { return r.severity === filter; });
+    if (statusFilter !== 'all') list = list.filter(function (r) { return (r.status || 'pending') === statusFilter; });
     return list;
   }
 
@@ -80,17 +88,30 @@
       + filterChip('severe', '심각', c.severe)
       + '</div>';
 
+    var sc = statusCounts();
+    var statusFilters = '<div class="filters" role="tablist" aria-label="상태 필터">'
+      + statusChip('all', '전체', sc.all)
+      + statusChip('pending', '대기', sc.pending)
+      + statusChip('approved', '승인', sc.approved)
+      + statusChip('rejected', '반려', sc.rejected)
+      + statusChip('deleted', '삭제됨', sc.deleted)
+      + '</div>';
+
     var addBtn = '<button type="button" class="btn-add" id="btn-open-form">+ 새 기록 추가</button>';
     var form = renderForm();
     var summary = loading ? '' : renderItemSummary();
     var list = '<div class="list" id="records-list">' + (loading ? '<div class="empty">불러오는 중…</div>' : renderListInner()) + '</div>';
     var toast = '<div class="toast" id="toast" hidden></div>';
 
-    return banner + header + filters + addBtn + form + summary + list + toast;
+    return banner + header + filters + statusFilters + addBtn + form + summary + list + toast;
   }
 
   function filterChip(key, label, count) {
     return '<button type="button" class="chip' + (filter === key ? ' active' : '') + '" data-filter="' + key + '">' + label + ' <span class="chip-count">' + count + '</span></button>';
+  }
+
+  function statusChip(key, label, count) {
+    return '<button type="button" class="chip' + (statusFilter === key ? ' active' : '') + '" data-status-filter="' + key + '">' + label + ' <span class="chip-count">' + count + '</span></button>';
   }
 
   function renderForm() {
@@ -177,7 +198,8 @@
   function renderListInner() {
     var list = visibleRecords();
     if (!list.length) {
-      return '<div class="empty">' + (filter === 'all' ? '아직 기록된 파손 건이 없습니다.' : '해당 조건의 기록이 없습니다.') + '</div>';
+      var isDefault = filter === 'all' && statusFilter === 'all';
+      return '<div class="empty">' + (isDefault ? '아직 기록된 파손 건이 없습니다.' : '해당 조건의 기록이 없습니다.') + '</div>';
     }
     return list.map(renderRecordCard).join('');
   }
@@ -190,12 +212,19 @@
   function renderListOnly() {
     var el = document.getElementById('records-list');
     if (el) el.innerHTML = loading ? '<div class="empty">불러오는 중…</div>' : renderListInner();
-    var filterWrap = document.querySelector('.filters');
-    if (filterWrap) {
+    var filterWraps = document.querySelectorAll('.filters');
+    if (filterWraps[0]) {
       var c = counts();
-      filterWrap.outerHTML = '<div class="filters" role="tablist" aria-label="심각도 필터">'
+      filterWraps[0].outerHTML = '<div class="filters" role="tablist" aria-label="심각도 필터">'
         + filterChip('all', '전체', c.all) + filterChip('minor', '경미', c.minor)
         + filterChip('moderate', '보통', c.moderate) + filterChip('severe', '심각', c.severe) + '</div>';
+    }
+    if (filterWraps[1]) {
+      var sc = statusCounts();
+      filterWraps[1].outerHTML = '<div class="filters" role="tablist" aria-label="상태 필터">'
+        + statusChip('all', '전체', sc.all) + statusChip('pending', '대기', sc.pending)
+        + statusChip('approved', '승인', sc.approved) + statusChip('rejected', '반려', sc.rejected)
+        + statusChip('deleted', '삭제됨', sc.deleted) + '</div>';
     }
     var summaryEl = document.querySelector('.summary-panel');
     var summaryHtml = loading ? '' : renderItemSummary();
@@ -357,6 +386,13 @@
         document.getElementById('photo-preview').hidden = true;
         resetSeg();
         document.getElementById('add-panel').hidden = true;
+        return;
+      }
+
+      var statusChipEl = t.closest('[data-status-filter]');
+      if (statusChipEl) {
+        statusFilter = statusChipEl.getAttribute('data-status-filter');
+        renderListOnly();
         return;
       }
 
