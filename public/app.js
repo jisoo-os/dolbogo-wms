@@ -26,6 +26,19 @@
     });
   }
 
+  function todayStr() {
+    var d = new Date();
+    var pad = function (n) { return String(n).length < 2 ? '0' + n : '' + n; };
+    return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate());
+  }
+
+  function fmtEventDate(s) {
+    if (!s || typeof s !== 'string') return '';
+    var parts = s.split('-');
+    if (parts.length !== 3) return s;
+    return parts[1] + '/' + parts[2];
+  }
+
   function fmtDate(iso) {
     var d = new Date(iso);
     if (isNaN(d.getTime())) return iso;
@@ -96,7 +109,6 @@
       + statusChip('pending', '대기', sc.pending)
       + statusChip('approved', '승인', sc.approved)
       + statusChip('rejected', '반려', sc.rejected)
-      + statusChip('deleted', '삭제됨', sc.deleted)
       + '</div>';
 
     var addBtn = '<button type="button" class="btn-add" id="btn-open-form">+ 새 기록 추가</button>';
@@ -127,6 +139,8 @@
       + '</div>'
       + '<div class="field"><label for="f-qty">수량 (파손 개수)</label>'
       + '<input type="text" inputmode="numeric" id="f-qty" placeholder="1" value="1" autocomplete="off"></div>'
+      + '<div class="field"><label for="f-date">파손 발생일</label>'
+      + '<input type="date" id="f-date" value="' + todayStr() + '"></div>'
       + '<div class="field"><label for="f-location">위치</label>'
       + '<input type="text" id="f-location" placeholder="예: 3번 랙, 하차장" autocomplete="off"></div>'
       + '<div class="field"><span class="field-label">심각도</span><div class="seg" id="f-severity">'
@@ -209,6 +223,7 @@
       + '<div class="card-body">'
       + '<div class="card-top"><span class="sev-chip sev-' + r.severity + '">' + SEVERITY_LABEL[r.severity] + '</span>'
       + '<span class="status-chip status-' + status + '">' + STATUS_LABEL[status] + '</span>'
+      + (r.event_date ? '<span class="card-event-date">' + escapeHtml(fmtEventDate(r.event_date)) + ' 발생</span>' : '')
       + '<time class="card-time">' + fmtDate(r.ts) + '</time></div>'
       + '<h3 class="card-item">' + (r.item ? escapeHtml(r.item) : '품목 미기재') + (Number(r.qty) > 1 ? ' <span class="card-qty">x' + Number(r.qty) + '</span>' : '') + '</h3>'
       + (r.location ? '<div class="card-location">' + escapeHtml(r.location) + '</div>' : '')
@@ -256,7 +271,7 @@
       filterWraps[1].outerHTML = '<div class="filters" role="tablist" aria-label="상태 필터">'
         + statusChip('all', '전체', sc.all) + statusChip('pending', '대기', sc.pending)
         + statusChip('approved', '승인', sc.approved) + statusChip('rejected', '반려', sc.rejected)
-        + statusChip('deleted', '삭제됨', sc.deleted) + '</div>';
+        + '</div>';
     }
     var summaryEl = document.querySelector('.summary-panel');
     var summaryHtml = loading ? '' : renderItemSummary();
@@ -329,9 +344,11 @@
     var reporter = document.getElementById('f-reporter').value.trim();
     var qtyRaw = parseInt(document.getElementById('f-qty').value, 10);
     var qty = Number.isFinite(qtyRaw) && qtyRaw > 0 ? qtyRaw : 1;
+    var dateEl = document.getElementById('f-date');
+    var eventDate = (dateEl && dateEl.value) ? dateEl.value : todayStr();
     var activeSeg = document.querySelector('#f-severity .seg-btn.active');
     var severity = activeSeg ? activeSeg.getAttribute('data-value') : 'minor';
-    return { item: item, location: itemLocation, note: note, reporter: reporter, severity: severity, photo: pendingPhoto || null, qty: qty };
+    return { item: item, location: itemLocation, note: note, reporter: reporter, severity: severity, photo: pendingPhoto || null, qty: qty, eventDate: eventDate };
   }
 
   function wireEvents() {

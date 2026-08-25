@@ -131,6 +131,7 @@ input, textarea { font-family: inherit; font-size: 15px; }
 .btn-approve { color: var(--focus); border-color: var(--focus); }
 .btn-reject { color: var(--danger); border-color: var(--danger); }
 .card-time { font-family: 'IBM Plex Mono', monospace; font-variant-numeric: tabular-nums; font-size: 12px; color: var(--ink-dim); }
+.card-event-date { font-size: 11px; color: var(--ink-dim); background: var(--surface-2); border-radius: 999px; padding: 3px 9px; }
 .card-item { font-size: 15px; font-weight: 600; margin: 2px 0; }
 .card-location { font-size: 13px; color: var(--ink-dim); margin-bottom: 4px; }
 .card-note { font-size: 13px; color: var(--ink); margin: 4px 0; word-break: break-word; }

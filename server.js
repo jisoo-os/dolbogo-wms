@@ -29,9 +29,11 @@ async function initDb() {
       severity TEXT NOT NULL,
       photo TEXT,
       qty INTEGER NOT NULL DEFAULT 1,
-      status TEXT NOT NULL DEFAULT 'pending'
+      status TEXT NOT NULL DEFAULT 'pending',
+      event_date TEXT
     )
   `);
+  await pool.query('ALTER TABLE records ADD COLUMN IF NOT EXISTS event_date TEXT');
 }
 
 function requireAdmin(req, res, next) {
@@ -76,9 +78,11 @@ app.post('/api/records', async (req, res) => {
     return res.status(400).json({ error: 'item_required' });
   }
   const qty = Number.isFinite(Number(b.qty)) && Number(b.qty) > 0 ? Math.floor(Number(b.qty)) : 1;
+  const nowIso = new Date().toISOString();
+  const eventDate = /^\d{4}-\d{2}-\d{2}$/.test(b.eventDate || '') ? b.eventDate : nowIso.slice(0, 10);
   const record = {
     id: crypto.randomUUID(),
-    ts: new Date().toISOString(),
+    ts: nowIso,
     item: b.item ? String(b.item).slice(0, 200) : '',
     location: b.location ? String(b.location).slice(0, 200) : '',
     note: String(b.note).slice(0, 2000),
@@ -86,13 +90,14 @@ app.post('/api/records', async (req, res) => {
     severity: ['minor', 'moderate', 'severe'].includes(b.severity) ? b.severity : 'minor',
     photo: b.photo ? String(b.photo).slice(0, 5_000_000) : null,
     qty: qty,
-    status: 'pending'
+    status: 'pending',
+    event_date: eventDate
   };
   try {
     await pool.query(
-      `INSERT INTO records (id, ts, item, location, note, reporter, severity, photo, qty, status)
-       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
-      [record.id, record.ts, record.item, record.location, record.note, record.reporter, record.severity, record.photo, record.qty, record.status]
+      `INSERT INTO records (id, ts, item, location, note, reporter, severity, photo, qty, status, event_date)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
+      [record.id, record.ts, record.item, record.location, record.note, record.reporter, record.severity, record.photo, record.qty, record.status, record.event_date]
     );
     res.status(201).json(record);
   } catch (e) {
