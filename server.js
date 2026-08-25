@@ -85,7 +85,7 @@ app.post('/api/records', async (req, res) => {
     ts: nowIso,
     item: b.item ? String(b.item).slice(0, 200) : '',
     location: b.location ? String(b.location).slice(0, 200) : '',
-    note: String(b.note).slice(0, 2000),
+    note: b.note ? String(b.note).slice(0, 2000) : '',
     reporter: b.reporter ? String(b.reporter).slice(0, 100) : '',
     severity: ['minor', 'moderate', 'severe'].includes(b.severity) ? b.severity : 'minor',
     photo: b.photo ? String(b.photo).slice(0, 5_000_000) : null,
