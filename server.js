@@ -72,8 +72,8 @@ app.get('/api/summary', async (req, res) => {
 
 app.post('/api/records', async (req, res) => {
   const b = req.body || {};
-  if (!b.note || !String(b.note).trim()) {
-    return res.status(400).json({ error: 'note_required' });
+  if (!b.item || !String(b.item).trim()) {
+    return res.status(400).json({ error: 'item_required' });
   }
   const qty = Number.isFinite(Number(b.qty)) && Number(b.qty) > 0 ? Math.floor(Number(b.qty)) : 1;
   const record = {

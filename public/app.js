@@ -15,6 +15,8 @@
   var saving = false;
   var adminKey = null;
   try { adminKey = localStorage.getItem('dolbogo_admin_key') || null; } catch (e) {}
+  var selectedItemName = null;
+  var ITEMS = (typeof ITEM_LIST !== 'undefined') ? ITEM_LIST : [];
 
   function isAdmin() { return !!adminKey; }
 
@@ -118,17 +120,20 @@
     return ''
       + '<div class="panel" id="add-panel" hidden>'
       + '<form id="add-form">'
-      + '<div class="field"><label for="f-item">품목 / 파레트</label>'
-      + '<input type="text" id="f-item" placeholder="예: 600x300 화강암 판재" autocomplete="off"></div>'
-      + '<div class="field"><label for="f-location">위치</label>'
-      + '<input type="text" id="f-location" placeholder="예: 3번 랙, 하차장" autocomplete="off"></div>'
+      + '<div class="field"><label for="f-item-search">품목 검색</label>'
+      + '<input type="text" id="f-item-search" placeholder="품목명 또는 코드로 검색" autocomplete="off" value="' + (selectedItemName ? escapeHtml(selectedItemName) : '') + '">'
+      + '<div class="item-suggestions" id="item-suggestions" hidden></div>'
+      + (selectedItemName ? '<div class="selected-item-chip">선택됨: <b>' + escapeHtml(selectedItemName) + '</b> <button type="button" id="btn-clear-item">변경</button></div>' : '')
+      + '</div>'
       + '<div class="field"><label for="f-qty">수량 (파손 개수)</label>'
       + '<input type="text" inputmode="numeric" id="f-qty" placeholder="1" value="1" autocomplete="off"></div>'
+      + '<div class="field"><label for="f-location">위치</label>'
+      + '<input type="text" id="f-location" placeholder="예: 3번 랙, 하차장" autocomplete="off"></div>'
       + '<div class="field"><span class="field-label">심각도</span><div class="seg" id="f-severity">'
       + segBtn('minor', true) + segBtn('moderate', false) + segBtn('severe', false)
       + '</div></div>'
-      + '<div class="field"><label for="f-note">메모</label>'
-      + '<textarea id="f-note" rows="3" placeholder="어떤 파손인지, 원인 등" required></textarea></div>'
+      + '<div class="field"><label for="f-note">메모 (선택)</label>'
+      + '<textarea id="f-note" rows="3" placeholder="어떤 파손인지, 원인 등"></textarea></div>'
       + '<div class="field"><label for="f-reporter">작성자</label>'
       + '<input type="text" id="f-reporter" placeholder="이름" autocomplete="off"></div>'
       + '<div class="field"><label for="f-photo">사진</label>'
@@ -141,6 +146,24 @@
       + '</div>'
       + '</form>'
       + '</div>';
+  }
+
+  function matchItems(query) {
+    var q = query.trim().toLowerCase();
+    if (!q) return [];
+    return ITEMS.filter(function (it) {
+      return it.name.toLowerCase().indexOf(q) !== -1 || it.code.toLowerCase().indexOf(q) !== -1;
+    }).slice(0, 8);
+  }
+
+  function renderSuggestionList(matches) {
+    if (!matches.length) return '<div class="item-suggestion-empty">일치하는 품목이 없습니다</div>';
+    return matches.map(function (it) {
+      return '<button type="button" class="item-suggestion" data-item-name="' + escapeHtml(it.name) + '">'
+        + '<span class="item-suggestion-code">' + escapeHtml(it.code) + '</span>'
+        + '<span class="item-suggestion-name">' + escapeHtml(it.name) + '</span>'
+        + '</button>';
+    }).join('');
   }
 
   function segBtn(val, active) {
@@ -207,6 +230,15 @@
   function render() {
     var root = document.getElementById('root');
     root.innerHTML = renderApp();
+  }
+
+  function renderFormOnly() {
+    var old = document.getElementById('add-panel');
+    if (!old) return;
+    var wasHidden = old.hidden;
+    old.outerHTML = renderForm();
+    var updated = document.getElementById('add-panel');
+    if (updated) updated.hidden = wasHidden;
   }
 
   function renderListOnly() {
@@ -291,7 +323,7 @@
   }
 
   function gatherFormRecord() {
-    var item = document.getElementById('f-item').value.trim();
+    var item = selectedItemName || '';
     var itemLocation = document.getElementById('f-location').value.trim();
     var note = document.getElementById('f-note').value.trim();
     var reporter = document.getElementById('f-reporter').value.trim();
@@ -369,23 +401,53 @@
         return;
       }
 
+      var suggestion = t.closest('.item-suggestion');
+      if (suggestion) {
+        selectedItemName = suggestion.getAttribute('data-item-name');
+        var searchInput = document.getElementById('f-item-search');
+        if (searchInput) searchInput.value = selectedItemName;
+        var box2 = document.getElementById('item-suggestions');
+        if (box2) { box2.hidden = true; box2.innerHTML = ''; }
+        var chipWrap = searchInput ? searchInput.parentElement : null;
+        var existingChip = chipWrap ? chipWrap.querySelector('.selected-item-chip') : null;
+        if (chipWrap) {
+          var chipHtml = '<div class="selected-item-chip">선택됨: <b>' + escapeHtml(selectedItemName) + '</b> <button type="button" id="btn-clear-item">변경</button></div>';
+          if (existingChip) existingChip.outerHTML = chipHtml;
+          else chipWrap.insertAdjacentHTML('beforeend', chipHtml);
+        }
+        var qtyInput = document.getElementById('f-qty');
+        if (qtyInput) qtyInput.focus();
+        return;
+      }
+
+      var clearItemBtn = t.closest('#btn-clear-item');
+      if (clearItemBtn) {
+        selectedItemName = null;
+        var si = document.getElementById('f-item-search');
+        if (si) { si.value = ''; si.focus(); }
+        var chip = clearItemBtn.closest('.selected-item-chip');
+        if (chip) chip.remove();
+        return;
+      }
+
       var openBtn = t.closest('#btn-open-form');
       if (openBtn) {
+        selectedItemName = null;
+        renderFormOnly();
         var panel = document.getElementById('add-panel');
-        panel.hidden = false;
-        var first = document.getElementById('f-item');
+        if (panel) panel.hidden = false;
+        var first = document.getElementById('f-item-search');
         if (first) first.focus();
         return;
       }
 
       var cancelBtn = t.closest('#btn-cancel-form');
       if (cancelBtn) {
-        var form = document.getElementById('add-form');
-        form.reset();
+        selectedItemName = null;
         pendingPhoto = null;
-        document.getElementById('photo-preview').hidden = true;
-        resetSeg();
-        document.getElementById('add-panel').hidden = true;
+        renderFormOnly();
+        var panel2 = document.getElementById('add-panel');
+        if (panel2) panel2.hidden = true;
         return;
       }
 
@@ -448,6 +510,18 @@
       }
     });
 
+    root.addEventListener('input', function (e) {
+      if (e.target && e.target.id === 'f-item-search') {
+        var box = document.getElementById('item-suggestions');
+        if (!box) return;
+        var q = e.target.value;
+        if (selectedItemName && q !== selectedItemName) selectedItemName = null;
+        if (!q.trim()) { box.hidden = true; box.innerHTML = ''; return; }
+        box.hidden = false;
+        box.innerHTML = renderSuggestionList(matchItems(q));
+      }
+    });
+
     root.addEventListener('change', function (e) {
       if (e.target && e.target.id === 'f-photo') {
         var file = e.target.files && e.target.files[0];
@@ -466,9 +540,8 @@
     root.addEventListener('submit', function (e) {
       if (e.target && e.target.id === 'add-form') {
         e.preventDefault();
-        var note = document.getElementById('f-note').value.trim();
-        if (!note) {
-          showToast('메모를 입력해주세요', true);
+        if (!selectedItemName) {
+          showToast('목록에서 품목을 선택해주세요', true);
           return;
         }
         var record = gatherFormRecord();
@@ -483,8 +556,15 @@
           .then(function (r) { if (!r.ok) throw new Error('save failed'); return r.json(); })
           .then(function (saved) {
             state = state.concat([saved]);
+            selectedItemName = null;
             saving = false;
+            var panel = document.getElementById('add-panel');
+            var wasOpen = panel && !panel.hidden;
             render();
+            if (wasOpen) {
+              var p = document.getElementById('add-panel');
+              if (p) p.hidden = false;
+            }
             showToast('저장됨', false);
           })
           .catch(function () {
