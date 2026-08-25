@@ -1,40 +1,42 @@
 const express = require('express');
-const { DatabaseSync } = require('node:sqlite');
+const { Pool } = require('pg');
 const path = require('path');
 const crypto = require('crypto');
 
 const PORT = process.env.PORT || 3000;
-const DB_PATH = process.env.DB_PATH || path.join(__dirname, 'data.db');
 const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD;
 if (!ADMIN_PASSWORD) {
   console.warn('경고: ADMIN_PASSWORD 환경변수가 설정되지 않았습니다. 관리자 기능이 비활성화됩니다.');
 }
+if (!process.env.DATABASE_URL) {
+  console.warn('경고: DATABASE_URL 환경변수가 설정되지 않았습니다.');
+}
 
-const db = new DatabaseSync(DB_PATH);
-db.exec('PRAGMA journal_mode = WAL');
+const pool = new Pool({
+  connectionString: process.env.DATABASE_URL,
+  ssl: process.env.DATABASE_URL && process.env.DATABASE_URL.includes('localhost') ? false : { rejectUnauthorized: false }
+});
 
-db.exec(`
-  CREATE TABLE IF NOT EXISTS records (
-    id TEXT PRIMARY KEY,
-    ts TEXT NOT NULL,
-    item TEXT,
-    location TEXT,
-    note TEXT,
-    reporter TEXT,
-    severity TEXT NOT NULL,
-    photo TEXT,
-    qty INTEGER NOT NULL DEFAULT 1,
-    status TEXT NOT NULL DEFAULT 'pending'
-  )
-`);
-
-// 기존 배포에 컬럼이 없을 수 있으므로 안전하게 추가
-try { db.exec('ALTER TABLE records ADD COLUMN qty INTEGER NOT NULL DEFAULT 1'); } catch (e) {}
-try { db.exec("ALTER TABLE records ADD COLUMN status TEXT NOT NULL DEFAULT 'pending'"); } catch (e) {}
+async function initDb() {
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS records (
+      id TEXT PRIMARY KEY,
+      ts TEXT NOT NULL,
+      item TEXT,
+      location TEXT,
+      note TEXT,
+      reporter TEXT,
+      severity TEXT NOT NULL,
+      photo TEXT,
+      qty INTEGER NOT NULL DEFAULT 1,
+      status TEXT NOT NULL DEFAULT 'pending'
+    )
+  `);
+}
 
 function requireAdmin(req, res, next) {
   const key = req.get('x-admin-key');
-  if (key && key === ADMIN_PASSWORD) return next();
+  if (key && ADMIN_PASSWORD && key === ADMIN_PASSWORD) return next();
   res.status(401).json({ error: 'unauthorized' });
 }
 
@@ -42,23 +44,33 @@ const app = express();
 app.use(express.json({ limit: '8mb' }));
 app.use(express.static(path.join(__dirname, 'public')));
 
-app.get('/api/records', (req, res) => {
-  const rows = db.prepare('SELECT * FROM records ORDER BY ts DESC').all();
-  res.json(rows);
+app.get('/api/records', async (req, res) => {
+  try {
+    const { rows } = await pool.query('SELECT * FROM records ORDER BY ts DESC');
+    res.json(rows);
+  } catch (e) {
+    console.error(e);
+    res.status(500).json({ error: 'db_error' });
+  }
 });
 
-app.get('/api/summary', (req, res) => {
-  const rows = db.prepare(`
-    SELECT item, COUNT(*) AS count, SUM(qty) AS totalQty
-    FROM records
-    WHERE item IS NOT NULL AND TRIM(item) <> ''
-    GROUP BY item
-    ORDER BY totalQty DESC
-  `).all();
-  res.json(rows);
+app.get('/api/summary', async (req, res) => {
+  try {
+    const { rows } = await pool.query(`
+      SELECT item, COUNT(*) AS count, SUM(qty) AS "totalQty"
+      FROM records
+      WHERE item IS NOT NULL AND TRIM(item) <> ''
+      GROUP BY item
+      ORDER BY "totalQty" DESC
+    `);
+    res.json(rows);
+  } catch (e) {
+    console.error(e);
+    res.status(500).json({ error: 'db_error' });
+  }
 });
 
-app.post('/api/records', (req, res) => {
+app.post('/api/records', async (req, res) => {
   const b = req.body || {};
   if (!b.note || !String(b.note).trim()) {
     return res.status(400).json({ error: 'note_required' });
@@ -76,48 +88,65 @@ app.post('/api/records', (req, res) => {
     qty: qty,
     status: 'pending'
   };
-  db.prepare(`
-    INSERT INTO records (id, ts, item, location, note, reporter, severity, photo, qty, status)
-    VALUES ($id, $ts, $item, $location, $note, $reporter, $severity, $photo, $qty, $status)
-  `).run({
-    $id: record.id,
-    $ts: record.ts,
-    $item: record.item,
-    $location: record.location,
-    $note: record.note,
-    $reporter: record.reporter,
-    $severity: record.severity,
-    $photo: record.photo,
-    $qty: record.qty,
-    $status: record.status
-  });
-  res.status(201).json(record);
+  try {
+    await pool.query(
+      `INSERT INTO records (id, ts, item, location, note, reporter, severity, photo, qty, status)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
+      [record.id, record.ts, record.item, record.location, record.note, record.reporter, record.severity, record.photo, record.qty, record.status]
+    );
+    res.status(201).json(record);
+  } catch (e) {
+    console.error(e);
+    res.status(500).json({ error: 'db_error' });
+  }
 });
 
 app.post('/api/login', (req, res) => {
   const key = (req.body || {}).password;
-  if (key && key === ADMIN_PASSWORD) return res.json({ ok: true });
+  if (key && ADMIN_PASSWORD && key === ADMIN_PASSWORD) return res.json({ ok: true });
   res.status(401).json({ error: 'invalid_password' });
 });
 
-app.post('/api/records/:id/approve', requireAdmin, (req, res) => {
-  const info = db.prepare("UPDATE records SET status = 'approved' WHERE id = ?").run(req.params.id);
-  if (info.changes === 0) return res.status(404).json({ error: 'not_found' });
-  res.json({ ok: true, status: 'approved' });
+app.post('/api/records/:id/approve', requireAdmin, async (req, res) => {
+  try {
+    const result = await pool.query("UPDATE records SET status = 'approved' WHERE id = $1", [req.params.id]);
+    if (result.rowCount === 0) return res.status(404).json({ error: 'not_found' });
+    res.json({ ok: true, status: 'approved' });
+  } catch (e) {
+    console.error(e);
+    res.status(500).json({ error: 'db_error' });
+  }
 });
 
-app.post('/api/records/:id/reject', requireAdmin, (req, res) => {
-  const info = db.prepare("UPDATE records SET status = 'rejected' WHERE id = ?").run(req.params.id);
-  if (info.changes === 0) return res.status(404).json({ error: 'not_found' });
-  res.json({ ok: true, status: 'rejected' });
+app.post('/api/records/:id/reject', requireAdmin, async (req, res) => {
+  try {
+    const result = await pool.query("UPDATE records SET status = 'rejected' WHERE id = $1", [req.params.id]);
+    if (result.rowCount === 0) return res.status(404).json({ error: 'not_found' });
+    res.json({ ok: true, status: 'rejected' });
+  } catch (e) {
+    console.error(e);
+    res.status(500).json({ error: 'db_error' });
+  }
 });
 
-app.delete('/api/records/:id', requireAdmin, (req, res) => {
-  const info = db.prepare("UPDATE records SET status = 'deleted' WHERE id = ?").run(req.params.id);
-  if (info.changes === 0) return res.status(404).json({ error: 'not_found' });
-  res.json({ ok: true, status: 'deleted' });
+app.delete('/api/records/:id', requireAdmin, async (req, res) => {
+  try {
+    const result = await pool.query("UPDATE records SET status = 'deleted' WHERE id = $1", [req.params.id]);
+    if (result.rowCount === 0) return res.status(404).json({ error: 'not_found' });
+    res.json({ ok: true, status: 'deleted' });
+  } catch (e) {
+    console.error(e);
+    res.status(500).json({ error: 'db_error' });
+  }
 });
 
-app.listen(PORT, () => {
-  console.log(`돌보고 서버 실행 중: http://localhost:${PORT}`);
-});
+initDb()
+  .then(() => {
+    app.listen(PORT, () => {
+      console.log(`돌보고 서버 실행 중: http://localhost:${PORT}`);
+    });
+  })
+  .catch((e) => {
+    console.error('DB 초기화 실패:', e);
+    process.exit(1);
+  });
