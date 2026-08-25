@@ -518,7 +518,7 @@
         fetch('/api/records/' + encodeURIComponent(id), { method: 'DELETE', headers: { 'x-admin-key': adminKey || '' } })
           .then(function (r) { if (!r.ok) throw new Error('delete failed'); })
           .then(function () {
-            state = state.map(function (r) { return r.id === id ? Object.assign({}, r, { status: 'deleted' }) : r; });
+            state = state.filter(function (r) { return r.id !== id; });
             render();
             showToast('삭제됨', false);
           })

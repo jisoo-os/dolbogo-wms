@@ -48,7 +48,7 @@ app.use(express.static(path.join(__dirname, 'public')));
 
 app.get('/api/records', async (req, res) => {
   try {
-    const { rows } = await pool.query('SELECT * FROM records ORDER BY ts DESC');
+    const { rows } = await pool.query("SELECT * FROM records WHERE status <> 'deleted' ORDER BY ts DESC");
     res.json(rows);
   } catch (e) {
     console.error(e);
@@ -61,7 +61,7 @@ app.get('/api/summary', async (req, res) => {
     const { rows } = await pool.query(`
       SELECT item, COUNT(*) AS count, SUM(qty) AS "totalQty"
       FROM records
-      WHERE item IS NOT NULL AND TRIM(item) <> ''
+      WHERE item IS NOT NULL AND TRIM(item) <> '' AND status <> 'deleted'
       GROUP BY item
       ORDER BY "totalQty" DESC
     `);
