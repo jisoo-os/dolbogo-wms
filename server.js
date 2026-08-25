@@ -113,9 +113,9 @@ app.post('/api/records/:id/reject', requireAdmin, (req, res) => {
 });
 
 app.delete('/api/records/:id', requireAdmin, (req, res) => {
-  const info = db.prepare('DELETE FROM records WHERE id = ?').run(req.params.id);
+  const info = db.prepare("UPDATE records SET status = 'deleted' WHERE id = ?").run(req.params.id);
   if (info.changes === 0) return res.status(404).json({ error: 'not_found' });
-  res.json({ ok: true });
+  res.json({ ok: true, status: 'deleted' });
 });
 
 app.listen(PORT, () => {

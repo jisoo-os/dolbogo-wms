@@ -112,6 +112,8 @@ input, textarea { font-family: inherit; font-size: 15px; }
 .status-chip { font-size: 11px; font-weight: 600; border-radius: 999px; padding: 3px 9px; border: 1px solid var(--border); color: var(--ink-dim); }
 .status-chip.status-approved { color: var(--focus); border-color: var(--focus); }
 .status-chip.status-rejected { color: var(--danger); border-color: var(--danger); }
+.status-chip.status-deleted { color: var(--ink-dim); border-color: var(--ink-dim); text-decoration: line-through; }
+.card.status-deleted, .card.status-rejected { opacity: .6; }
 .admin-actions { display: flex; gap: 10px; align-items: center; }
 .btn-mini { background: none; border: 1px solid var(--border); border-radius: 6px; padding: 4px 10px; font-size: 12px; font-weight: 600; color: var(--ink-dim); }
 .btn-approve { color: var(--focus); border-color: var(--focus); }

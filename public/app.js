@@ -3,7 +3,7 @@
 
   var PAGE_TITLE = '돌보고';
   var SEVERITY_LABEL = { minor: '경미', moderate: '보통', severe: '심각' };
-  var STATUS_LABEL = { pending: '대기', approved: '승인', rejected: '반려' };
+  var STATUS_LABEL = { pending: '대기', approved: '승인', rejected: '반려', deleted: '삭제됨' };
 
   var state = [];
   var filter = 'all';
@@ -149,10 +149,10 @@
     var footer;
     if (isPendingDelete) {
       footer = reporterEl + '<div class="confirm-row"><span class="card-reporter">정말 삭제할까요?</span><button type="button" class="btn-delete" data-cancel-delete="' + r.id + '">취소</button><button type="button" class="btn-delete confirm" data-confirm-delete="' + r.id + '">삭제</button></div>';
-    } else if (isAdmin()) {
+    } else if (isAdmin() && status === 'pending') {
       var adminActions = '<div class="admin-actions">'
-        + (status !== 'approved' ? '<button type="button" class="btn-mini btn-approve" data-approve="' + r.id + '">승인</button>' : '')
-        + (status !== 'rejected' ? '<button type="button" class="btn-mini btn-reject" data-reject="' + r.id + '">반려</button>' : '')
+        + '<button type="button" class="btn-mini btn-approve" data-approve="' + r.id + '">승인</button>'
+        + '<button type="button" class="btn-mini btn-reject" data-reject="' + r.id + '">반려</button>'
         + '<button type="button" class="btn-delete" data-delete="' + r.id + '">삭제</button>'
         + '</div>';
       footer = reporterEl + adminActions;
@@ -160,7 +160,7 @@
       footer = reporterEl;
     }
     return ''
-      + '<article class="card sev-' + r.severity + '" data-id="' + r.id + '">'
+      + '<article class="card sev-' + r.severity + ' status-' + status + '" data-id="' + r.id + '">'
       + photo
       + '<div class="card-body">'
       + '<div class="card-top"><span class="sev-chip sev-' + r.severity + '">' + SEVERITY_LABEL[r.severity] + '</span>'
@@ -403,7 +403,7 @@
         fetch('/api/records/' + encodeURIComponent(id), { method: 'DELETE', headers: { 'x-admin-key': adminKey || '' } })
           .then(function (r) { if (!r.ok) throw new Error('delete failed'); })
           .then(function () {
-            state = state.filter(function (r) { return r.id !== id; });
+            state = state.map(function (r) { return r.id === id ? Object.assign({}, r, { status: 'deleted' }) : r; });
             render();
             showToast('삭제됨', false);
           })
