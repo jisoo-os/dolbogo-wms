@@ -17,6 +17,8 @@
   try { adminKey = localStorage.getItem('dolbogo_admin_key') || null; } catch (e) {}
   var selectedItemName = null;
   var ITEMS = (typeof ITEM_LIST !== 'undefined') ? ITEM_LIST : [];
+  var summaryExpanded = false;
+  try { summaryExpanded = localStorage.getItem('dolbogo_summary_expanded') === '1'; } catch (e) {}
 
   function isAdmin() { return !!adminKey; }
 
@@ -194,8 +196,11 @@
         + '</div>';
     }).join('');
     return '<div class="panel summary-panel">'
-      + '<div class="field-label" style="margin-bottom:8px;">품목별 파손 현황</div>'
-      + body
+      + '<button type="button" class="summary-toggle" id="btn-summary-toggle">'
+      + '<span>품목별 파손 현황 <span class="summary-dim">(' + rows.length + '개 품목)</span></span>'
+      + '<span class="summary-arrow' + (summaryExpanded ? ' expanded' : '') + '">&#9662;</span>'
+      + '</button>'
+      + (summaryExpanded ? '<div class="summary-body">' + body + '</div>' : '')
       + '</div>';
   }
 
@@ -356,6 +361,14 @@
 
     root.addEventListener('click', function (e) {
       var t = e.target;
+
+      var summaryToggle = t.closest('#btn-summary-toggle');
+      if (summaryToggle) {
+        summaryExpanded = !summaryExpanded;
+        try { localStorage.setItem('dolbogo_summary_expanded', summaryExpanded ? '1' : '0'); } catch (err) {}
+        renderListOnly();
+        return;
+      }
 
       var adminBtn = t.closest('#btn-admin-toggle');
       if (adminBtn) {
