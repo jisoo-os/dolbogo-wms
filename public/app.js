@@ -3,6 +3,7 @@
 
   var PAGE_TITLE = '돌보고';
   var SEVERITY_LABEL = { minor: '경미', moderate: '보통', severe: '심각' };
+  var STATUS_LABEL = { pending: '대기', approved: '승인', rejected: '반려' };
 
   var state = [];
   var filter = 'all';
@@ -11,6 +12,10 @@
   var loading = true;
   var loadError = false;
   var saving = false;
+  var adminKey = null;
+  try { adminKey = localStorage.getItem('dolbogo_admin_key') || null; } catch (e) {}
+
+  function isAdmin() { return !!adminKey; }
 
   function escapeHtml(s) {
     return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
@@ -59,7 +64,9 @@
 
     var header = ''
       + '<header class="hdr">'
-      + '<div class="hdr-top"><h1 class="title">' + PAGE_TITLE + '</h1><span class="subtitle">현장 파손&middot;불량 기록</span></div>'
+      + '<div class="hdr-top"><h1 class="title">' + PAGE_TITLE + '</h1><span class="subtitle">현장 파손&middot;불량 기록</span>'
+      + '<button type="button" class="btn-admin' + (isAdmin() ? ' is-admin' : '') + '" id="btn-admin-toggle">' + (isAdmin() ? '관리자' : '관리자 로그인') + '</button>'
+      + '</div>'
       + '<div class="summary">'
       + '<div class="stat"><span class="stat-num">' + c.all + '</span><span class="stat-label">전체</span></div>'
       + '<div class="stat stat-severe"><span class="stat-num">' + c.severe + '</span><span class="stat-label">심각</span></div>'
@@ -136,15 +143,29 @@
 
   function renderRecordCard(r) {
     var photo = r.photo ? '<div class="card-photo"><img src="' + r.photo + '" alt="파손 사진"></div>' : '';
-    var isPending = pendingDeleteId === r.id;
-    var footer = isPending
-      ? '<div class="confirm-row"><span class="card-reporter">정말 삭제할까요?</span><button type="button" class="btn-delete" data-cancel-delete="' + r.id + '">취소</button><button type="button" class="btn-delete confirm" data-confirm-delete="' + r.id + '">삭제</button></div>'
-      : '<span class="card-reporter">' + (r.reporter ? escapeHtml(r.reporter) : '작성자 미기재') + '</span><button type="button" class="btn-delete" data-delete="' + r.id + '">삭제</button>';
+    var isPendingDelete = pendingDeleteId === r.id;
+    var status = r.status || 'pending';
+    var reporterEl = '<span class="card-reporter">' + (r.reporter ? escapeHtml(r.reporter) : '작성자 미기재') + '</span>';
+    var footer;
+    if (isPendingDelete) {
+      footer = reporterEl + '<div class="confirm-row"><span class="card-reporter">정말 삭제할까요?</span><button type="button" class="btn-delete" data-cancel-delete="' + r.id + '">취소</button><button type="button" class="btn-delete confirm" data-confirm-delete="' + r.id + '">삭제</button></div>';
+    } else if (isAdmin()) {
+      var adminActions = '<div class="admin-actions">'
+        + (status !== 'approved' ? '<button type="button" class="btn-mini btn-approve" data-approve="' + r.id + '">승인</button>' : '')
+        + (status !== 'rejected' ? '<button type="button" class="btn-mini btn-reject" data-reject="' + r.id + '">반려</button>' : '')
+        + '<button type="button" class="btn-delete" data-delete="' + r.id + '">삭제</button>'
+        + '</div>';
+      footer = reporterEl + adminActions;
+    } else {
+      footer = reporterEl;
+    }
     return ''
       + '<article class="card sev-' + r.severity + '" data-id="' + r.id + '">'
       + photo
       + '<div class="card-body">'
-      + '<div class="card-top"><span class="sev-chip sev-' + r.severity + '">' + SEVERITY_LABEL[r.severity] + '</span><time class="card-time">' + fmtDate(r.ts) + '</time></div>'
+      + '<div class="card-top"><span class="sev-chip sev-' + r.severity + '">' + SEVERITY_LABEL[r.severity] + '</span>'
+      + '<span class="status-chip status-' + status + '">' + STATUS_LABEL[status] + '</span>'
+      + '<time class="card-time">' + fmtDate(r.ts) + '</time></div>'
       + '<h3 class="card-item">' + (r.item ? escapeHtml(r.item) : '품목 미기재') + (Number(r.qty) > 1 ? ' <span class="card-qty">x' + Number(r.qty) + '</span>' : '') + '</h3>'
       + (r.location ? '<div class="card-location">' + escapeHtml(r.location) + '</div>' : '')
       + (r.note ? '<p class="card-note">' + escapeHtml(r.note) + '</p>' : '')
@@ -258,6 +279,67 @@
     root.addEventListener('click', function (e) {
       var t = e.target;
 
+      var adminBtn = t.closest('#btn-admin-toggle');
+      if (adminBtn) {
+        if (isAdmin()) {
+          adminKey = null;
+          try { localStorage.removeItem('dolbogo_admin_key'); } catch (err) {}
+          render();
+          showToast('관리자 모드 해제됨', false);
+        } else {
+          var pw = window.prompt('관리자 비밀번호를 입력하세요');
+          if (pw === null) return;
+          fetch('/api/login', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ password: pw })
+          })
+            .then(function (r) { if (!r.ok) throw new Error('bad password'); return r.json(); })
+            .then(function () {
+              adminKey = pw;
+              try { localStorage.setItem('dolbogo_admin_key', pw); } catch (err) {}
+              render();
+              showToast('관리자 모드 활성화됨', false);
+            })
+            .catch(function () { showToast('비밀번호가 올바르지 않습니다', true); });
+        }
+        return;
+      }
+
+      var approveBtn = t.closest('[data-approve]');
+      if (approveBtn) {
+        var approveId = approveBtn.getAttribute('data-approve');
+        fetch('/api/records/' + encodeURIComponent(approveId) + '/approve', {
+          method: 'POST',
+          headers: { 'x-admin-key': adminKey || '' }
+        })
+          .then(function (r) { if (!r.ok) throw new Error('approve failed'); return r.json(); })
+          .then(function () {
+            state = state.map(function (r) { return r.id === approveId ? Object.assign({}, r, { status: 'approved' }) : r; });
+            render();
+            showToast('승인됨', false);
+          })
+          .catch(function () { showToast('승인 실패', true); });
+        return;
+      }
+
+      var rejectBtn = t.closest('[data-reject]');
+      if (rejectBtn) {
+        var rejectId = rejectBtn.getAttribute('data-reject');
+        fetch('/api/records/' + encodeURIComponent(rejectId) + '/reject', {
+          method: 'POST',
+          headers: { 'x-admin-key': adminKey || '' }
+        })
+          .then(function (r) { if (!r.ok) throw new Error('reject failed'); return r.json(); })
+          .then(function () {
+            state = state.map(function (r) { return r.id === rejectId ? Object.assign({}, r, { status: 'rejected' }) : r; });
+            render();
+            showToast('반려됨', false);
+          })
+          .catch(function () { showToast('반려 실패', true); });
+        return;
+      }
+
       var openBtn = t.closest('#btn-open-form');
       if (openBtn) {
         var panel = document.getElementById('add-panel');
@@ -318,7 +400,7 @@
       if (confirmDel) {
         var id = confirmDel.getAttribute('data-confirm-delete');
         pendingDeleteId = null;
-        fetch('/api/records/' + encodeURIComponent(id), { method: 'DELETE' })
+        fetch('/api/records/' + encodeURIComponent(id), { method: 'DELETE', headers: { 'x-admin-key': adminKey || '' } })
           .then(function (r) { if (!r.ok) throw new Error('delete failed'); })
           .then(function () {
             state = state.filter(function (r) { return r.id !== id; });

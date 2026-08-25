@@ -40,7 +40,9 @@ input, textarea { font-family: inherit; font-size: 15px; }
 :focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 
 .hdr { margin-bottom: 16px; }
-.hdr-top { display: flex; align-items: baseline; gap: 10px; }
+.hdr-top { display: flex; align-items: center; gap: 10px; }
+.btn-admin { margin-left: auto; background: var(--surface); border: 1px solid var(--border); color: var(--ink-dim); border-radius: 999px; padding: 6px 12px; font-size: 12px; font-weight: 500; }
+.btn-admin.is-admin { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
 .title { font-family: 'Gowun Batang', 'Noto Serif KR', Georgia, serif; font-weight: 700; font-size: 28px; color: var(--ink); }
 .subtitle { color: var(--ink-dim); font-size: 13px; }
 .summary { display: flex; gap: 10px; margin-top: 12px; }
@@ -101,11 +103,19 @@ input, textarea { font-family: inherit; font-size: 15px; }
 .card-photo { flex: none; width: 88px; }
 .card-photo img { width: 88px; height: 100%; min-height: 100px; object-fit: cover; display: block; }
 .card-body { flex: 1; min-width: 0; padding: 12px 14px; }
-.card-top { display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; }
+.card-top { display: flex; align-items: center; gap: 6px; margin-bottom: 6px; }
+.card-top .card-time { margin-left: auto; }
 .sev-chip { font-size: 11px; font-weight: 600; border-radius: 999px; padding: 3px 9px; }
 .sev-chip.sev-minor { background: var(--sev-minor-bg); color: var(--sev-minor); }
 .sev-chip.sev-moderate { background: var(--sev-moderate-bg); color: var(--sev-moderate); }
 .sev-chip.sev-severe { background: var(--sev-severe-bg); color: var(--sev-severe); }
+.status-chip { font-size: 11px; font-weight: 600; border-radius: 999px; padding: 3px 9px; border: 1px solid var(--border); color: var(--ink-dim); }
+.status-chip.status-approved { color: var(--focus); border-color: var(--focus); }
+.status-chip.status-rejected { color: var(--danger); border-color: var(--danger); }
+.admin-actions { display: flex; gap: 10px; align-items: center; }
+.btn-mini { background: none; border: 1px solid var(--border); border-radius: 6px; padding: 4px 10px; font-size: 12px; font-weight: 600; color: var(--ink-dim); }
+.btn-approve { color: var(--focus); border-color: var(--focus); }
+.btn-reject { color: var(--danger); border-color: var(--danger); }
 .card-time { font-family: 'IBM Plex Mono', monospace; font-variant-numeric: tabular-nums; font-size: 12px; color: var(--ink-dim); }
 .card-item { font-size: 15px; font-weight: 600; margin: 2px 0; }
 .card-location { font-size: 13px; color: var(--ink-dim); margin-bottom: 4px; }
