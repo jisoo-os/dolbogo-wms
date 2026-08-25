@@ -31,6 +31,19 @@
     return c;
   }
 
+  function itemSummary() {
+    var map = {};
+    var order = [];
+    state.forEach(function (r) {
+      var name = (r.item || '').trim();
+      if (!name) return;
+      if (!map[name]) { map[name] = { item: name, count: 0, qty: 0 }; order.push(name); }
+      map[name].count += 1;
+      map[name].qty += Number(r.qty) > 0 ? Number(r.qty) : 1;
+    });
+    return order.map(function (n) { return map[n]; }).sort(function (a, b) { return b.qty - a.qty; });
+  }
+
   function visibleRecords() {
     var list = state.slice().sort(function (a, b) { return (b.ts || '').localeCompare(a.ts || ''); });
     if (filter !== 'all') list = list.filter(function (r) { return r.severity === filter; });
@@ -62,10 +75,11 @@
 
     var addBtn = '<button type="button" class="btn-add" id="btn-open-form">+ 새 기록 추가</button>';
     var form = renderForm();
+    var summary = loading ? '' : renderItemSummary();
     var list = '<div class="list" id="records-list">' + (loading ? '<div class="empty">불러오는 중…</div>' : renderListInner()) + '</div>';
     var toast = '<div class="toast" id="toast" hidden></div>';
 
-    return banner + header + filters + addBtn + form + list + toast;
+    return banner + header + filters + addBtn + form + summary + list + toast;
   }
 
   function filterChip(key, label, count) {
@@ -80,6 +94,8 @@
       + '<input type="text" id="f-item" placeholder="예: 600x300 화강암 판재" autocomplete="off"></div>'
       + '<div class="field"><label for="f-location">위치</label>'
       + '<input type="text" id="f-location" placeholder="예: 3번 랙, 하차장" autocomplete="off"></div>'
+      + '<div class="field"><label for="f-qty">수량 (파손 개수)</label>'
+      + '<input type="text" inputmode="numeric" id="f-qty" placeholder="1" value="1" autocomplete="off"></div>'
       + '<div class="field"><span class="field-label">심각도</span><div class="seg" id="f-severity">'
       + segBtn('minor', true) + segBtn('moderate', false) + segBtn('severe', false)
       + '</div></div>'
@@ -103,6 +119,21 @@
     return '<button type="button" class="seg-btn' + (active ? ' active' : '') + '" data-value="' + val + '">' + SEVERITY_LABEL[val] + '</button>';
   }
 
+  function renderItemSummary() {
+    var rows = itemSummary();
+    if (!rows.length) return '';
+    var body = rows.map(function (r) {
+      return '<div class="summary-row">'
+        + '<span class="summary-item">' + escapeHtml(r.item) + '</span>'
+        + '<span class="summary-nums"><b>' + r.qty + '</b>개 <span class="summary-dim">(' + r.count + '건)</span></span>'
+        + '</div>';
+    }).join('');
+    return '<div class="panel summary-panel">'
+      + '<div class="field-label" style="margin-bottom:8px;">품목별 파손 현황</div>'
+      + body
+      + '</div>';
+  }
+
   function renderRecordCard(r) {
     var photo = r.photo ? '<div class="card-photo"><img src="' + r.photo + '" alt="파손 사진"></div>' : '';
     var isPending = pendingDeleteId === r.id;
@@ -114,7 +145,7 @@
       + photo
       + '<div class="card-body">'
       + '<div class="card-top"><span class="sev-chip sev-' + r.severity + '">' + SEVERITY_LABEL[r.severity] + '</span><time class="card-time">' + fmtDate(r.ts) + '</time></div>'
-      + '<h3 class="card-item">' + (r.item ? escapeHtml(r.item) : '품목 미기재') + '</h3>'
+      + '<h3 class="card-item">' + (r.item ? escapeHtml(r.item) : '품목 미기재') + (Number(r.qty) > 1 ? ' <span class="card-qty">x' + Number(r.qty) + '</span>' : '') + '</h3>'
       + (r.location ? '<div class="card-location">' + escapeHtml(r.location) + '</div>' : '')
       + (r.note ? '<p class="card-note">' + escapeHtml(r.note) + '</p>' : '')
       + '<div class="card-footer">' + footer + '</div>'
@@ -144,6 +175,15 @@
       filterWrap.outerHTML = '<div class="filters" role="tablist" aria-label="심각도 필터">'
         + filterChip('all', '전체', c.all) + filterChip('minor', '경미', c.minor)
         + filterChip('moderate', '보통', c.moderate) + filterChip('severe', '심각', c.severe) + '</div>';
+    }
+    var summaryEl = document.querySelector('.summary-panel');
+    var summaryHtml = loading ? '' : renderItemSummary();
+    if (summaryEl) {
+      if (summaryHtml) summaryEl.outerHTML = summaryHtml;
+      else summaryEl.remove();
+    } else if (summaryHtml) {
+      var list2 = document.getElementById('records-list');
+      if (list2) list2.insertAdjacentHTML('beforebegin', summaryHtml);
     }
   }
 
@@ -205,9 +245,11 @@
     var itemLocation = document.getElementById('f-location').value.trim();
     var note = document.getElementById('f-note').value.trim();
     var reporter = document.getElementById('f-reporter').value.trim();
+    var qtyRaw = parseInt(document.getElementById('f-qty').value, 10);
+    var qty = Number.isFinite(qtyRaw) && qtyRaw > 0 ? qtyRaw : 1;
     var activeSeg = document.querySelector('#f-severity .seg-btn.active');
     var severity = activeSeg ? activeSeg.getAttribute('data-value') : 'minor';
-    return { item: item, location: itemLocation, note: note, reporter: reporter, severity: severity, photo: pendingPhoto || null };
+    return { item: item, location: itemLocation, note: note, reporter: reporter, severity: severity, photo: pendingPhoto || null, qty: qty };
   }
 
   function wireEvents() {

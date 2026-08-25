@@ -83,6 +83,14 @@ input, textarea { font-family: inherit; font-size: 15px; }
 .btn-primary[disabled] { opacity: .6; }
 .btn-secondary { background: transparent; color: var(--ink-dim); border-color: var(--border); }
 
+.summary-panel { padding: 14px 16px; }
+.summary-row { display: flex; justify-content: space-between; align-items: baseline; padding: 6px 0; border-bottom: 1px solid var(--border); font-size: 13px; }
+.summary-row:last-child { border-bottom: none; }
+.summary-item { color: var(--ink); font-weight: 500; }
+.summary-nums { font-family: 'IBM Plex Mono', monospace; font-variant-numeric: tabular-nums; color: var(--ink); }
+.summary-dim { color: var(--ink-dim); font-family: 'IBM Plex Sans KR', sans-serif; }
+.card-qty { font-family: 'IBM Plex Mono', monospace; color: var(--accent); font-weight: 600; }
+
 .list { display: flex; flex-direction: column; gap: 10px; }
 .empty { text-align: center; color: var(--ink-dim); padding: 40px 20px; font-size: 14px; background: var(--surface); border: 1px dashed var(--border); border-radius: 12px; }
 
