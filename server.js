@@ -1,13 +1,13 @@
 const express = require('express');
-const Database = require('better-sqlite3');
+const { DatabaseSync } = require('node:sqlite');
 const path = require('path');
 const crypto = require('crypto');
 
 const PORT = process.env.PORT || 3000;
 const DB_PATH = process.env.DB_PATH || path.join(__dirname, 'data.db');
 
-const db = new Database(DB_PATH);
-db.pragma('journal_mode = WAL');
+const db = new DatabaseSync(DB_PATH);
+db.exec('PRAGMA journal_mode = WAL');
 
 db.exec(`
   CREATE TABLE IF NOT EXISTS records (
@@ -48,8 +48,17 @@ app.post('/api/records', (req, res) => {
   };
   db.prepare(`
     INSERT INTO records (id, ts, item, location, note, reporter, severity, photo)
-    VALUES (@id, @ts, @item, @location, @note, @reporter, @severity, @photo)
-  `).run(record);
+    VALUES ($id, $ts, $item, $location, $note, $reporter, $severity, $photo)
+  `).run({
+    $id: record.id,
+    $ts: record.ts,
+    $item: record.item,
+    $location: record.location,
+    $note: record.note,
+    $reporter: record.reporter,
+    $severity: record.severity,
+    $photo: record.photo
+  });
   res.status(201).json(record);
 });
 
