@@ -2,6 +2,7 @@ const express = require('express');
 const { Pool } = require('pg');
 const path = require('path');
 const crypto = require('crypto');
+const ExcelJS = require('exceljs');
 
 const PORT = process.env.PORT || 3000;
 const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD;
@@ -30,10 +31,12 @@ async function initDb() {
       photo TEXT,
       qty INTEGER NOT NULL DEFAULT 1,
       status TEXT NOT NULL DEFAULT 'pending',
-      event_date TEXT
+      event_date TEXT,
+      reflected BOOLEAN NOT NULL DEFAULT false
     )
   `);
   await pool.query('ALTER TABLE records ADD COLUMN IF NOT EXISTS event_date TEXT');
+  await pool.query('ALTER TABLE records ADD COLUMN IF NOT EXISTS reflected BOOLEAN NOT NULL DEFAULT false');
 }
 
 function requireAdmin(req, res, next) {
@@ -128,6 +131,66 @@ app.post('/api/records/:id/reject', requireAdmin, async (req, res) => {
     const result = await pool.query("UPDATE records SET status = 'rejected' WHERE id = $1", [req.params.id]);
     if (result.rowCount === 0) return res.status(404).json({ error: 'not_found' });
     res.json({ ok: true, status: 'rejected' });
+  } catch (e) {
+    console.error(e);
+    res.status(500).json({ error: 'db_error' });
+  }
+});
+
+app.post('/api/records/:id/reflect', requireAdmin, async (req, res) => {
+  const reflected = !!(req.body || {}).reflected;
+  try {
+    const result = await pool.query('UPDATE records SET reflected = $1 WHERE id = $2', [reflected, req.params.id]);
+    if (result.rowCount === 0) return res.status(404).json({ error: 'not_found' });
+    res.json({ ok: true, reflected: reflected });
+  } catch (e) {
+    console.error(e);
+    res.status(500).json({ error: 'db_error' });
+  }
+});
+
+app.get('/api/export.xlsx', (req, res, next) => {
+  const key = req.get('x-admin-key') || req.query.key;
+  if (key && ADMIN_PASSWORD && key === ADMIN_PASSWORD) return next();
+  res.status(401).json({ error: 'unauthorized' });
+}, async (req, res) => {
+  try {
+    const { rows } = await pool.query("SELECT * FROM records WHERE status <> 'deleted' ORDER BY ts DESC");
+    const wb = new ExcelJS.Workbook();
+    const ws = wb.addWorksheet('돌보고 기록');
+    ws.columns = [
+      { header: '발생일', key: 'event_date', width: 12 },
+      { header: '품목', key: 'item', width: 24 },
+      { header: '수량', key: 'qty', width: 8 },
+      { header: '위치', key: 'location', width: 16 },
+      { header: '심각도', key: 'severity', width: 10 },
+      { header: '상태', key: 'status', width: 10 },
+      { header: '반영여부', key: 'reflected', width: 10 },
+      { header: '작성자', key: 'reporter', width: 10 },
+      { header: '메모', key: 'note', width: 30 },
+      { header: '등록시각', key: 'ts', width: 20 }
+    ];
+    ws.getRow(1).font = { bold: true };
+    const severityLabel = { minor: '경미', moderate: '보통', severe: '심각' };
+    const statusLabel = { pending: '대기', approved: '승인', rejected: '반려' };
+    rows.forEach((r) => {
+      ws.addRow({
+        event_date: r.event_date || '',
+        item: r.item || '',
+        qty: r.qty,
+        location: r.location || '',
+        severity: severityLabel[r.severity] || r.severity,
+        status: statusLabel[r.status] || r.status,
+        reflected: r.reflected ? '반영' : '미반영',
+        reporter: r.reporter || '',
+        note: r.note || '',
+        ts: r.ts
+      });
+    });
+    res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+    res.setHeader('Content-Disposition', 'attachment; filename="dolbogo-export.xlsx"');
+    await wb.xlsx.write(res);
+    res.end();
   } catch (e) {
     console.error(e);
     res.status(500).json({ error: 'db_error' });

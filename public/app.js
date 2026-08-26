@@ -4,10 +4,14 @@
   var PAGE_TITLE = '돌보고';
   var SEVERITY_LABEL = { minor: '경미', moderate: '보통', severe: '심각' };
   var STATUS_LABEL = { pending: '대기', approved: '승인', rejected: '반려', deleted: '삭제됨' };
+  var LOCATION_LIST = ['1동 파손존', '3동앞 파손존'];
+  var REPORTER_LIST = ['JS', 'HS', 'SH', 'JH', 'BK', 'HM', 'DJ'];
 
   var state = [];
   var filter = 'all';
   var statusFilter = 'all';
+  var reflectedFilter = 'all';
+  var itemFilter = '';
   var pendingDeleteId = null;
   var pendingPhoto = null;
   var loading = true;
@@ -55,8 +59,14 @@
   }
 
   function statusCounts() {
-    var c = { all: state.length, pending: 0, approved: 0, rejected: 0, deleted: 0 };
+    var c = { all: state.length, pending: 0, approved: 0, rejected: 0 };
     state.forEach(function (r) { var s = r.status || 'pending'; if (c[s] !== undefined) c[s]++; });
+    return c;
+  }
+
+  function reflectedCounts() {
+    var c = { all: state.length, reflected: 0, unreflected: 0 };
+    state.forEach(function (r) { if (r.reflected) c.reflected++; else c.unreflected++; });
     return c;
   }
 
@@ -77,6 +87,9 @@
     var list = state.slice().sort(function (a, b) { return (b.ts || '').localeCompare(a.ts || ''); });
     if (filter !== 'all') list = list.filter(function (r) { return r.severity === filter; });
     if (statusFilter !== 'all') list = list.filter(function (r) { return (r.status || 'pending') === statusFilter; });
+    if (reflectedFilter === 'reflected') list = list.filter(function (r) { return !!r.reflected; });
+    if (reflectedFilter === 'unreflected') list = list.filter(function (r) { return !r.reflected; });
+    if (itemFilter) list = list.filter(function (r) { return r.item === itemFilter; });
     return list;
   }
 
@@ -87,9 +100,12 @@
       banner = '<div class="banner banner-danger">서버에 연결할 수 없습니다. 새로고침해 주세요.</div>';
     }
 
+    var exportBtn = isAdmin() ? '<button type="button" class="btn-admin" id="btn-export-xlsx">엑셀 다운로드</button>' : '';
+
     var header = ''
       + '<header class="hdr">'
       + '<div class="hdr-top"><h1 class="title">' + PAGE_TITLE + '</h1><span class="subtitle">현장 파손&middot;불량 기록</span>'
+      + exportBtn
       + '<button type="button" class="btn-admin' + (isAdmin() ? ' is-admin' : '') + '" id="btn-admin-toggle">' + (isAdmin() ? '관리자' : '관리자 로그인') + '</button>'
       + '</div>'
       + '<div class="summary">'
@@ -113,13 +129,30 @@
       + statusChip('rejected', '반려', sc.rejected)
       + '</div>';
 
+    var rc = reflectedCounts();
+    var reflectedFilters = '<div class="filters" role="tablist" aria-label="반영 필터">'
+      + reflectedChip('all', '전체', rc.all)
+      + reflectedChip('reflected', '반영', rc.reflected)
+      + reflectedChip('unreflected', '미반영', rc.unreflected)
+      + '</div>';
+
+    var itemFilterRow = '<div class="field item-filter-field">'
+      + '<label for="item-filter-select">품목별 조회</label>'
+      + '<select id="item-filter-select">'
+      + '<option value=""' + (itemFilter === '' ? ' selected' : '') + '>전체 품목</option>'
+      + ITEMS.map(function (it) {
+          return '<option value="' + escapeHtml(it.name) + '"' + (itemFilter === it.name ? ' selected' : '') + '>' + escapeHtml(it.name) + '</option>';
+        }).join('')
+      + '</select>'
+      + '</div>';
+
     var addBtn = '<button type="button" class="btn-add" id="btn-open-form">+ 새 기록 추가</button>';
     var form = renderForm();
     var summary = loading ? '' : renderItemSummary();
     var list = '<div class="list" id="records-list">' + (loading ? '<div class="empty">불러오는 중…</div>' : renderListInner()) + '</div>';
     var toast = '<div class="toast" id="toast" hidden></div>';
 
-    return banner + header + filters + statusFilters + addBtn + form + summary + list + toast;
+    return banner + header + filters + statusFilters + reflectedFilters + itemFilterRow + addBtn + form + summary + list + toast;
   }
 
   function filterChip(key, label, count) {
@@ -128,6 +161,10 @@
 
   function statusChip(key, label, count) {
     return '<button type="button" class="chip' + (statusFilter === key ? ' active' : '') + '" data-status-filter="' + key + '">' + label + ' <span class="chip-count">' + count + '</span></button>';
+  }
+
+  function reflectedChip(key, label, count) {
+    return '<button type="button" class="chip' + (reflectedFilter === key ? ' active' : '') + '" data-reflected-filter="' + key + '">' + label + ' <span class="chip-count">' + count + '</span></button>';
   }
 
   function renderForm() {
@@ -143,15 +180,19 @@
       + '<input type="text" inputmode="numeric" id="f-qty" placeholder="1" value="1" autocomplete="off"></div>'
       + '<div class="field"><label for="f-date">파손 발생일</label>'
       + '<input type="date" id="f-date" value="' + todayStr() + '"></div>'
-      + '<div class="field"><label for="f-location">위치</label>'
-      + '<input type="text" id="f-location" placeholder="예: 3번 랙, 하차장" autocomplete="off"></div>'
+      + '<div class="field"><label for="f-location">이동 위치</label>'
+      + '<select id="f-location"><option value="">선택</option>'
+      + LOCATION_LIST.map(function (loc) { return '<option value="' + escapeHtml(loc) + '">' + escapeHtml(loc) + '</option>'; }).join('')
+      + '</select></div>'
       + '<div class="field"><span class="field-label">심각도</span><div class="seg" id="f-severity">'
       + segBtn('minor', true) + segBtn('moderate', false) + segBtn('severe', false)
       + '</div></div>'
       + '<div class="field"><label for="f-note">메모 (선택)</label>'
       + '<textarea id="f-note" rows="3" placeholder="어떤 파손인지, 원인 등"></textarea></div>'
       + '<div class="field"><label for="f-reporter">작성자</label>'
-      + '<input type="text" id="f-reporter" placeholder="이름" autocomplete="off"></div>'
+      + '<select id="f-reporter"><option value="">선택</option>'
+      + REPORTER_LIST.map(function (n) { return '<option value="' + escapeHtml(n) + '">' + escapeHtml(n) + '</option>'; }).join('')
+      + '</select></div>'
       + '<div class="field"><label for="f-photo">사진</label>'
       + '<input type="file" id="f-photo" accept="image/*" capture="environment">'
       + '<div class="photo-preview" id="photo-preview" hidden><img alt="첨부 사진 미리보기"><button type="button" id="photo-remove" aria-label="사진 제거">&times;</button></div>'
@@ -166,10 +207,10 @@
 
   function matchItems(query) {
     var q = query.trim().toLowerCase();
-    if (!q) return [];
+    if (!q) return ITEMS.slice(0, 50);
     return ITEMS.filter(function (it) {
       return it.name.toLowerCase().indexOf(q) !== -1 || it.code.toLowerCase().indexOf(q) !== -1;
-    }).slice(0, 8);
+    }).slice(0, 30);
   }
 
   function renderSuggestionList(matches) {
@@ -205,7 +246,7 @@
   }
 
   function renderRecordCard(r) {
-    var photo = r.photo ? '<div class="card-photo"><img src="' + r.photo + '" alt="파손 사진"></div>' : '';
+    var photo = r.photo ? '<div class="card-photo"><img src="' + r.photo + '" alt="파손 사진" data-lightbox="' + r.id + '"></div>' : '';
     var isPendingDelete = pendingDeleteId === r.id;
     var status = r.status || 'pending';
     var reporterEl = '<span class="card-reporter">' + (r.reporter ? escapeHtml(r.reporter) : '작성자 미기재') + '</span>';
@@ -216,6 +257,7 @@
       var adminActions = '<div class="admin-actions">'
         + (status === 'pending' ? '<button type="button" class="btn-mini btn-approve" data-approve="' + r.id + '">승인</button>' : '')
         + (status === 'pending' ? '<button type="button" class="btn-mini btn-reject" data-reject="' + r.id + '">반려</button>' : '')
+        + (status === 'approved' ? '<button type="button" class="btn-mini btn-reflect" data-reflect="' + r.id + '" data-next="' + (r.reflected ? '0' : '1') + '">' + (r.reflected ? '미반영으로' : '반영 처리') + '</button>' : '')
         + '<button type="button" class="btn-delete" data-delete="' + r.id + '">삭제</button>'
         + '</div>';
       footer = reporterEl + adminActions;
@@ -228,9 +270,11 @@
       + '<div class="card-body">'
       + '<div class="card-top"><span class="sev-chip sev-' + r.severity + '">' + SEVERITY_LABEL[r.severity] + '</span>'
       + '<span class="status-chip status-' + status + '">' + STATUS_LABEL[status] + '</span>'
+      + (status === 'approved' ? '<span class="reflect-chip' + (r.reflected ? ' is-reflected' : '') + '">' + (r.reflected ? '반영' : '미반영') + '</span>' : '')
       + (r.event_date ? '<span class="card-event-date">' + escapeHtml(fmtEventDate(r.event_date)) + ' 발생</span>' : '')
       + '<time class="card-time">' + fmtDate(r.ts) + '</time></div>'
-      + '<h3 class="card-item">' + (r.item ? escapeHtml(r.item) : '품목 미기재') + (Number(r.qty) > 1 ? ' <span class="card-qty">x' + Number(r.qty) + '</span>' : '') + '</h3>'
+      + '<h3 class="card-item">' + (r.item ? escapeHtml(r.item) : '품목 미기재') + '</h3>'
+      + '<div class="card-qty">수량 <b>' + Number(r.qty || 1) + '</b>개</div>'
       + (r.location ? '<div class="card-location">' + escapeHtml(r.location) + '</div>' : '')
       + (r.note ? '<p class="card-note">' + escapeHtml(r.note) + '</p>' : '')
       + '<div class="card-footer">' + footer + '</div>'
@@ -241,7 +285,7 @@
   function renderListInner() {
     var list = visibleRecords();
     if (!list.length) {
-      var isDefault = filter === 'all' && statusFilter === 'all';
+      var isDefault = filter === 'all' && statusFilter === 'all' && reflectedFilter === 'all' && !itemFilter;
       return '<div class="empty">' + (isDefault ? '아직 기록된 파손 건이 없습니다.' : '해당 조건의 기록이 없습니다.') + '</div>';
     }
     return list.map(renderRecordCard).join('');
@@ -277,6 +321,12 @@
         + statusChip('all', '전체', sc.all) + statusChip('pending', '대기', sc.pending)
         + statusChip('approved', '승인', sc.approved) + statusChip('rejected', '반려', sc.rejected)
         + '</div>';
+    }
+    if (filterWraps[2]) {
+      var rc = reflectedCounts();
+      filterWraps[2].outerHTML = '<div class="filters" role="tablist" aria-label="반영 필터">'
+        + reflectedChip('all', '전체', rc.all) + reflectedChip('reflected', '반영', rc.reflected)
+        + reflectedChip('unreflected', '미반영', rc.unreflected) + '</div>';
     }
     var summaryEl = document.querySelector('.summary-panel');
     var summaryHtml = loading ? '' : renderItemSummary();
@@ -324,6 +374,26 @@
     });
   }
 
+  function openLightbox(src) {
+    closeLightbox();
+    var overlay = document.createElement('div');
+    overlay.className = 'lightbox-overlay';
+    overlay.id = 'lightbox-overlay';
+    overlay.innerHTML = '<div class="lightbox-inner">'
+      + '<img src="' + src + '" alt="파손 사진 확대">'
+      + '<div class="lightbox-actions">'
+      + '<a href="' + src + '" download="dolbogo-photo.jpg" class="lightbox-btn">저장</a>'
+      + '<button type="button" class="lightbox-btn" id="lightbox-close">닫기</button>'
+      + '</div>'
+      + '</div>';
+    document.body.appendChild(overlay);
+  }
+
+  function closeLightbox() {
+    var el = document.getElementById('lightbox-overlay');
+    if (el) el.remove();
+  }
+
   function loadRecords() {
     loading = true;
     render();
@@ -344,9 +414,11 @@
 
   function gatherFormRecord() {
     var item = selectedItemName || '';
-    var itemLocation = document.getElementById('f-location').value.trim();
+    var locEl = document.getElementById('f-location');
+    var itemLocation = locEl ? locEl.value : '';
     var note = document.getElementById('f-note').value.trim();
-    var reporter = document.getElementById('f-reporter').value.trim();
+    var repEl = document.getElementById('f-reporter');
+    var reporter = repEl ? repEl.value : '';
     var qtyRaw = parseInt(document.getElementById('f-qty').value, 10);
     var qty = Number.isFinite(qtyRaw) && qtyRaw > 0 ? qtyRaw : 1;
     var dateEl = document.getElementById('f-date');
@@ -361,6 +433,49 @@
 
     root.addEventListener('click', function (e) {
       var t = e.target;
+
+      var lightboxImg = t.closest('[data-lightbox]');
+      if (lightboxImg && lightboxImg.tagName === 'IMG') {
+        openLightbox(lightboxImg.src);
+        return;
+      }
+      if (t.id === 'lightbox-close' || t.id === 'lightbox-overlay') {
+        closeLightbox();
+        return;
+      }
+
+      var exportBtn = t.closest('#btn-export-xlsx');
+      if (exportBtn) {
+        if (!adminKey) { showToast('관리자 로그인이 필요합니다', true); return; }
+        window.open('/api/export.xlsx?key=' + encodeURIComponent(adminKey), '_blank');
+        return;
+      }
+
+      var reflectBtn = t.closest('[data-reflect]');
+      if (reflectBtn) {
+        var reflectId = reflectBtn.getAttribute('data-reflect');
+        var nextVal = reflectBtn.getAttribute('data-next') === '1';
+        fetch('/api/records/' + encodeURIComponent(reflectId) + '/reflect', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'x-admin-key': adminKey || '' },
+          body: JSON.stringify({ reflected: nextVal })
+        })
+          .then(function (r) { if (!r.ok) throw new Error('reflect failed'); return r.json(); })
+          .then(function () {
+            state = state.map(function (r) { return r.id === reflectId ? Object.assign({}, r, { reflected: nextVal }) : r; });
+            renderListOnly();
+            showToast(nextVal ? '반영 처리됨' : '미반영으로 변경됨', false);
+          })
+          .catch(function () { showToast('처리 실패', true); });
+        return;
+      }
+
+      var reflectedChipEl = t.closest('[data-reflected-filter]');
+      if (reflectedChipEl) {
+        reflectedFilter = reflectedChipEl.getAttribute('data-reflected-filter');
+        renderListOnly();
+        return;
+      }
 
       var summaryToggle = t.closest('#btn-summary-toggle');
       if (summaryToggle) {
@@ -546,9 +661,26 @@
         if (!box) return;
         var q = e.target.value;
         if (selectedItemName && q !== selectedItemName) selectedItemName = null;
-        if (!q.trim()) { box.hidden = true; box.innerHTML = ''; return; }
         box.hidden = false;
         box.innerHTML = renderSuggestionList(matchItems(q));
+      }
+    });
+
+    root.addEventListener('focusin', function (e) {
+      if (e.target && e.target.id === 'f-item-search') {
+        var box = document.getElementById('item-suggestions');
+        if (!box) return;
+        box.hidden = false;
+        box.innerHTML = renderSuggestionList(matchItems(e.target.value));
+      }
+    });
+
+    root.addEventListener('focusout', function (e) {
+      if (e.target && e.target.id === 'f-item-search') {
+        setTimeout(function () {
+          var box = document.getElementById('item-suggestions');
+          if (box) box.hidden = true;
+        }, 150);
       }
     });
 
@@ -564,6 +696,11 @@
         }).catch(function () {
           showToast('사진을 불러오지 못했어요', true);
         });
+        return;
+      }
+      if (e.target && e.target.id === 'item-filter-select') {
+        itemFilter = e.target.value;
+        renderListOnly();
       }
     });
 
@@ -603,6 +740,10 @@
             showToast('저장 실패 — 다시 시도해주세요', true);
           });
       }
+    });
+
+    document.addEventListener('keydown', function (e) {
+      if (e.key === 'Escape') closeLightbox();
     });
   }
 
