@@ -136,15 +136,7 @@
       + reflectedChip('unreflected', '미반영', rc.unreflected)
       + '</div>';
 
-    var itemFilterRow = '<div class="field item-filter-field">'
-      + '<label for="item-filter-select">품목별 조회</label>'
-      + '<select id="item-filter-select">'
-      + '<option value=""' + (itemFilter === '' ? ' selected' : '') + '>전체 품목</option>'
-      + ITEMS.map(function (it) {
-          return '<option value="' + escapeHtml(it.name) + '"' + (itemFilter === it.name ? ' selected' : '') + '>' + escapeHtml(it.name) + '</option>';
-        }).join('')
-      + '</select>'
-      + '</div>';
+    var itemFilterRow = renderItemFilterField();
 
     var addBtn = '<button type="button" class="btn-add" id="btn-open-form">+ 새 기록 추가</button>';
     var form = renderForm();
@@ -303,6 +295,21 @@
     old.outerHTML = renderForm();
     var updated = document.getElementById('add-panel');
     if (updated) updated.hidden = wasHidden;
+  }
+
+  function renderItemFilterField() {
+    return '<div class="field item-filter-field">'
+      + '<label for="item-filter-search">품목별 조회</label>'
+      + '<input type="text" id="item-filter-search" placeholder="품목명 또는 코드로 검색" autocomplete="off" value="' + (itemFilter ? escapeHtml(itemFilter) : '') + '">'
+      + '<div class="item-suggestions" id="item-filter-suggestions" hidden></div>'
+      + (itemFilter ? '<div class="selected-item-chip">조회 중: <b>' + escapeHtml(itemFilter) + '</b> <button type="button" id="btn-clear-item-filter">전체보기</button></div>' : '')
+      + '</div>';
+  }
+
+  function renderItemFilterOnly() {
+    var old = document.querySelector('.item-filter-field');
+    if (!old) return;
+    old.outerHTML = renderItemFilterField();
   }
 
   function renderListOnly() {
@@ -548,20 +555,29 @@
 
       var suggestion = t.closest('.item-suggestion');
       if (suggestion) {
-        selectedItemName = suggestion.getAttribute('data-item-name');
-        var searchInput = document.getElementById('f-item-search');
-        if (searchInput) searchInput.value = selectedItemName;
-        var box2 = document.getElementById('item-suggestions');
-        if (box2) { box2.hidden = true; box2.innerHTML = ''; }
-        var chipWrap = searchInput ? searchInput.parentElement : null;
-        var existingChip = chipWrap ? chipWrap.querySelector('.selected-item-chip') : null;
-        if (chipWrap) {
-          var chipHtml = '<div class="selected-item-chip">선택됨: <b>' + escapeHtml(selectedItemName) + '</b> <button type="button" id="btn-clear-item">변경</button></div>';
-          if (existingChip) existingChip.outerHTML = chipHtml;
-          else chipWrap.insertAdjacentHTML('beforeend', chipHtml);
+        var chosenName = suggestion.getAttribute('data-item-name');
+        var suggestionsBox = suggestion.closest('.item-suggestions');
+        var inFilter = suggestionsBox && suggestionsBox.id === 'item-filter-suggestions';
+        if (inFilter) {
+          itemFilter = chosenName;
+          if (suggestionsBox) { suggestionsBox.hidden = true; suggestionsBox.innerHTML = ''; }
+          renderListOnly();
+          renderItemFilterOnly();
+        } else {
+          selectedItemName = chosenName;
+          var searchInput = document.getElementById('f-item-search');
+          if (searchInput) searchInput.value = selectedItemName;
+          if (suggestionsBox) { suggestionsBox.hidden = true; suggestionsBox.innerHTML = ''; }
+          var chipWrap = searchInput ? searchInput.parentElement : null;
+          var existingChip = chipWrap ? chipWrap.querySelector('.selected-item-chip') : null;
+          if (chipWrap) {
+            var chipHtml = '<div class="selected-item-chip">선택됨: <b>' + escapeHtml(selectedItemName) + '</b> <button type="button" id="btn-clear-item">변경</button></div>';
+            if (existingChip) existingChip.outerHTML = chipHtml;
+            else chipWrap.insertAdjacentHTML('beforeend', chipHtml);
+          }
+          var qtyInput = document.getElementById('f-qty');
+          if (qtyInput) qtyInput.focus();
         }
-        var qtyInput = document.getElementById('f-qty');
-        if (qtyInput) qtyInput.focus();
         return;
       }
 
@@ -572,6 +588,14 @@
         if (si) { si.value = ''; si.focus(); }
         var chip = clearItemBtn.closest('.selected-item-chip');
         if (chip) chip.remove();
+        return;
+      }
+
+      var clearItemFilterBtn = t.closest('#btn-clear-item-filter');
+      if (clearItemFilterBtn) {
+        itemFilter = '';
+        renderListOnly();
+        renderItemFilterOnly();
         return;
       }
 
@@ -664,6 +688,12 @@
         box.hidden = false;
         box.innerHTML = renderSuggestionList(matchItems(q));
       }
+      if (e.target && e.target.id === 'item-filter-search') {
+        var fbox = document.getElementById('item-filter-suggestions');
+        if (!fbox) return;
+        fbox.hidden = false;
+        fbox.innerHTML = renderSuggestionList(matchItems(e.target.value));
+      }
     });
 
     root.addEventListener('focusin', function (e) {
@@ -673,6 +703,12 @@
         box.hidden = false;
         box.innerHTML = renderSuggestionList(matchItems(e.target.value));
       }
+      if (e.target && e.target.id === 'item-filter-search') {
+        var fbox2 = document.getElementById('item-filter-suggestions');
+        if (!fbox2) return;
+        fbox2.hidden = false;
+        fbox2.innerHTML = renderSuggestionList(matchItems(e.target.value));
+      }
     });
 
     root.addEventListener('focusout', function (e) {
@@ -680,6 +716,12 @@
         setTimeout(function () {
           var box = document.getElementById('item-suggestions');
           if (box) box.hidden = true;
+        }, 150);
+      }
+      if (e.target && e.target.id === 'item-filter-search') {
+        setTimeout(function () {
+          var fbox3 = document.getElementById('item-filter-suggestions');
+          if (fbox3) fbox3.hidden = true;
         }, 150);
       }
     });
@@ -696,11 +738,6 @@
         }).catch(function () {
           showToast('사진을 불러오지 못했어요', true);
         });
-        return;
-      }
-      if (e.target && e.target.id === 'item-filter-select') {
-        itemFilter = e.target.value;
-        renderListOnly();
       }
     });
 
