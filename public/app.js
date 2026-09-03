@@ -446,10 +446,6 @@
         openLightbox(lightboxImg.src);
         return;
       }
-      if (t.id === 'lightbox-close' || t.id === 'lightbox-overlay') {
-        closeLightbox();
-        return;
-      }
 
       var exportBtn = t.closest('#btn-export-xlsx');
       if (exportBtn) {
@@ -781,6 +777,12 @@
 
     document.addEventListener('keydown', function (e) {
       if (e.key === 'Escape') closeLightbox();
+    });
+
+    document.addEventListener('click', function (e) {
+      if (e.target && (e.target.id === 'lightbox-close' || e.target.id === 'lightbox-overlay')) {
+        closeLightbox();
+      }
     });
   }
 
